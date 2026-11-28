@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///data/salon.db"
     salon_file: str = "salon.toml"
     log_level: str = "INFO"
+    # Mini App записи (статический сайт). Пусто — кнопка мини-приложения не показывается.
+    webapp_url: str = "https://sliva2010.github.io/salon-booking-bot/app/"
 
     @field_validator("admin_ids", mode="before")
     @classmethod

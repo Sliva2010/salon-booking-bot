@@ -28,7 +28,7 @@ async def main() -> None:
     service = BookingService(sessions, catalog, clock=lambda: datetime.now(tz).replace(tzinfo=None))
 
     bot = Bot(settings.bot_token.get_secret_value(), default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = build_dispatcher(service, catalog, settings.admin_ids)
+    dp = build_dispatcher(service, catalog, settings.admin_ids, settings.webapp_url)
     await bot.set_my_commands([
         BotCommand(command="start", description="Записаться и мои записи"),
         BotCommand(command="cancel", description="Начать заново"),

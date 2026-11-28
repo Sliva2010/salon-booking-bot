@@ -1,0 +1,510 @@
+---
+import { Image } from 'astro:assets';
+import '../../styles/brand.css';
+import artem from '../../assets/portrait.jpg';
+import denis from '../../assets/beard.jpg';
+import salon from '../../data/salon.json';
+
+const photos: Record<string, ImageMetadata> = { artem, denis };
+const base = import.meta.env.BASE_URL;
+---
+
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Запись — {salon.salon.name}</title>
+    <link rel="icon" href={`${base}logo.png`} />
+    <script is:inline src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <img src={`${base}logo.png`} alt="" width="40" height="40" />
+        <div>
+          <b>Бритва</b>
+          <span>онлайн-запись</span>
+        </div>
+        <ol class="steps" aria-label="Шаги записи">
+          <li data-dot="service" class="on"></li>
+          <li data-dot="master"></li>
+          <li data-dot="time"></li>
+          <li data-dot="done"></li>
+        </ol>
+      </header>
+
+      <section class="screen on" data-screen="service">
+        <h1>Что делаем?</h1>
+        <div class="list">
+          {
+            salon.services.map((s) => (
+              <button class="card service" data-service={s.id} type="button">
+                <span class="name">{s.name}</span>
+                <span class="meta">{s.duration} мин</span>
+                <span class="price">{s.price.toLocaleString('ru-RU')} ₽</span>
+              </button>
+            ))
+          }
+        </div>
+      </section>
+
+      <section class="screen" data-screen="master">
+        <button class="back" type="button" data-back="service">← Услуга</button>
+        <h1>К кому записать?</h1>
+        <div class="masters">
+          <button class="card master any" data-master="any" type="button">
+            <span class="any-icon" aria-hidden="true">✂</span>
+            <span class="name">Любой свободный</span>
+            <span class="meta">подберём ближайшее окно</span>
+          </button>
+          {
+            salon.masters.map((m) => (
+              <button class="card master" data-master={m.id} data-services={m.services.join(',')} type="button">
+                <Image src={photos[m.id]!} alt="" widths={[160, 320]} sizes="80px" class="avatar" />
+                <span class="name">{m.name}</span>
+                <span class="meta">{m.title}</span>
+              </button>
+            ))
+          }
+        </div>
+      </section>
+
+      <section class="screen" data-screen="time">
+        <button class="back" type="button" data-back="master">← Мастер</button>
+        <h1>Когда удобно?</h1>
+        <div class="days" data-days></div>
+        <div class="times" data-times></div>
+        <p class="empty" data-empty hidden>В этот день свободных окон нет — выберите другой.</p>
+      </section>
+
+      <section class="screen" data-screen="done">
+        <button class="back" type="button" data-back="time">← Время</button>
+        <h1>Проверьте запись</h1>
+        <dl class="summary" data-summary></dl>
+        <p class="note">Напомним за сутки и за 2 часа. Отменить можно в боте не позже чем за {salon.salon.cancelHours} ч.</p>
+        <button class="btn btn-red wide" type="button" data-confirm>Записаться</button>
+        <p class="demo" data-demo hidden>
+          Это демо в браузере. В Telegram выбор сразу уйдёт боту, и он подтвердит запись. <a
+            href="https://t.me/DemoBOTscvfrds_bot">Открыть бота →</a>
+        </p>
+      </section>
+    </main>
+
+    <script>
+      import { days, decodeBusy, hhmm, key, salon, salonNow, slotsFor } from '../../lib/slots';
+
+      const tg = (window as any).Telegram?.WebApp;
+      const inTelegram = Boolean(tg?.initData);
+      const params = new URLSearchParams(location.search);
+      const now = salonNow(params.get('n'));
+      const busy = decodeBusy(params.get('b'));
+      const state: { s?: string; m?: string; d?: Date; t?: number } = {};
+      const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+      const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        tg.setHeaderColor?.('#0d0f11');
+        tg.setBackgroundColor?.('#0d0f11');
+      }
+
+      const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+      const order = ['service', 'master', 'time', 'done'];
+
+      function go(screen: string) {
+        document.querySelectorAll<HTMLElement>('[data-screen]').forEach((el) => el.classList.toggle('on', el.dataset.screen === screen));
+        const idx = order.indexOf(screen);
+        document.querySelectorAll<HTMLElement>('[data-dot]').forEach((el, i) => el.classList.toggle('on', i <= idx));
+        tg?.HapticFeedback?.selectionChanged();
+        if (tg) {
+          if (screen === 'service') tg.BackButton.hide();
+          else tg.BackButton.show();
+        }
+        updateMainButton(screen);
+        window.scrollTo({ top: 0 });
+      }
+
+      tg?.BackButton.onClick(() => {
+        const current = document.querySelector<HTMLElement>('[data-screen].on')?.dataset.screen ?? 'service';
+        go(order[Math.max(0, order.indexOf(current) - 1)]!);
+      });
+      document.querySelectorAll<HTMLElement>('[data-back]').forEach((b) => (b.onclick = () => go(b.dataset.back!)));
+
+      // Услуга
+      document.querySelectorAll<HTMLElement>('[data-service]').forEach((b) => {
+        b.onclick = () => {
+          state.s = b.dataset.service;
+          document.querySelectorAll<HTMLElement>('[data-master]').forEach((m) => {
+            const can = m.dataset.master === 'any' || m.dataset.services!.split(',').includes(state.s!);
+            m.hidden = !can;
+          });
+          go('master');
+        };
+      });
+
+      // Мастер
+      document.querySelectorAll<HTMLElement>('[data-master]').forEach((b) => {
+        b.onclick = () => {
+          state.m = b.dataset.master;
+          renderDays();
+          go('time');
+        };
+      });
+
+      const masterId = () => (state.m === 'any' ? null : state.m!);
+
+      function renderDays() {
+        const box = $('[data-days]');
+        box.replaceChildren();
+        let first: Date | undefined;
+        for (const d of days(now)) {
+          const free = slotsFor(state.s!, masterId(), d, busy, now).length;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'day';
+          b.disabled = free === 0;
+          b.innerHTML = `<small>${WD[d.getDay()]}</small><b>${d.getDate()}</b><small>${free ? `${free} окон` : 'нет'}</small>`;
+          b.onclick = () => pickDay(d, b);
+          box.append(b);
+          if (free && !first) {
+            first = d;
+            queueMicrotask(() => pickDay(d, b));
+          }
+        }
+        if (!first) renderTimes();
+      }
+
+      function pickDay(d: Date, btn: HTMLElement) {
+        state.d = d;
+        state.t = undefined;
+        document.querySelectorAll('.day').forEach((x) => x.classList.toggle('on', x === btn));
+        renderTimes();
+      }
+
+      function renderTimes() {
+        const box = $('[data-times]');
+        box.replaceChildren();
+        const slots = state.d ? slotsFor(state.s!, masterId(), state.d, busy, now) : [];
+        $('[data-empty]').hidden = slots.length > 0;
+        for (const [t] of slots) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'time';
+          b.textContent = hhmm(t);
+          b.onclick = () => {
+            state.t = t;
+            renderSummary();
+            go('done');
+          };
+          box.append(b);
+        }
+      }
+
+      function renderSummary() {
+        const s = salon.services.find((x) => x.id === state.s)!;
+        const m = salon.masters.find((x) => x.id === state.m);
+        const d = state.d!;
+        const rows: [string, string][] = [
+          ['Услуга', s.name],
+          ['Мастер', m ? `${m.name}, ${m.title}` : 'любой свободный'],
+          ['Когда', `${WD[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}, ${hhmm(state.t!)}`],
+          ['Длительность', `${s.duration} мин`],
+          ['Стоимость', `${s.price.toLocaleString('ru-RU')} ₽`],
+        ];
+        $('[data-summary]').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+      }
+
+      function payload() {
+        return JSON.stringify({ s: state.s, m: state.m, d: key(state.d!), t: hhmm(state.t!).replace(':', '') });
+      }
+
+      function confirm() {
+        if (inTelegram) {
+          tg.HapticFeedback?.notificationOccurred('success');
+          tg.sendData(payload()); // Telegram закроет приложение, бот проверит окно и подтвердит запись
+        } else {
+          $('[data-demo]').hidden = false;
+        }
+      }
+
+      function updateMainButton(screen: string) {
+        if (!inTelegram) return;
+        if (screen === 'done') {
+          const s = salon.services.find((x) => x.id === state.s)!;
+          tg.MainButton.setParams({ text: `Записаться · ${s.price.toLocaleString('ru-RU')} ₽`, color: '#e8352b', text_color: '#ffffff' });
+          tg.MainButton.show();
+        } else tg.MainButton.hide();
+      }
+
+      tg?.MainButton.onClick(confirm);
+      $('[data-confirm]').onclick = confirm;
+      if (inTelegram) $('[data-confirm]').hidden = true;
+    </script>
+
+    <style>
+      .app {
+        max-width: 520px;
+        margin: 0 auto;
+        padding: 16px 16px 40px;
+        min-height: 100dvh;
+        background:
+          radial-gradient(120% 60% at 100% 0%, rgb(232 53 43 / 0.14), transparent 60%),
+          var(--ink);
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 0 18px;
+      }
+      .top img {
+        border-radius: 50%;
+      }
+      .top b {
+        display: block;
+        font: 800 18px var(--display);
+        letter-spacing: -0.02em;
+      }
+      .top span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .steps {
+        margin: 0 0 0 auto;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        gap: 6px;
+      }
+      .steps li {
+        width: 22px;
+        height: 4px;
+        border-radius: 4px;
+        background: var(--line);
+        transition: background-color 0.3s;
+      }
+      .steps li.on {
+        background: var(--red);
+        box-shadow: var(--red-glow);
+      }
+      .screen {
+        display: none;
+      }
+      .screen.on {
+        display: block;
+        animation: in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      @keyframes in {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+      }
+      h1 {
+        font: 700 28px/1.1 var(--display);
+        letter-spacing: -0.03em;
+        margin: 6px 0 18px;
+      }
+      .back {
+        background: none;
+        border: 0;
+        color: var(--muted);
+        font: 500 14px var(--body);
+        padding: 4px 0;
+        cursor: pointer;
+      }
+      .list,
+      .masters {
+        display: grid;
+        gap: 10px;
+      }
+      .card {
+        width: 100%;
+        text-align: left;
+        border: 1px solid var(--line);
+        background: var(--ink-2);
+        color: var(--paper);
+        border-radius: 18px;
+        padding: 16px 18px;
+        cursor: pointer;
+        font: inherit;
+        transition:
+          border-color 0.2s,
+          transform 0.15s,
+          background-color 0.2s;
+      }
+      .card:hover {
+        border-color: rgb(232 53 43 / 0.6);
+      }
+      .card:active {
+        transform: scale(0.985);
+      }
+      .service {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-areas: 'name price' 'meta price';
+        row-gap: 2px;
+        align-items: center;
+      }
+      .service .name {
+        grid-area: name;
+        font-weight: 600;
+        font-size: 17px;
+      }
+      .service .meta {
+        grid-area: meta;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .service .price {
+        grid-area: price;
+        font: 700 18px var(--display);
+        letter-spacing: -0.02em;
+      }
+      .masters {
+        grid-template-columns: 1fr 1fr;
+      }
+      .master {
+        display: grid;
+        justify-items: center;
+        text-align: center;
+        gap: 4px;
+        padding: 18px 12px;
+      }
+      .master[hidden] {
+        display: none;
+      }
+      .master.any {
+        grid-column: 1 / -1;
+        grid-template-columns: auto 1fr;
+        justify-items: start;
+        text-align: left;
+        column-gap: 14px;
+      }
+      .any-icon {
+        grid-row: span 2;
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: rgb(232 53 43 / 0.15);
+        color: var(--red);
+        font-size: 22px;
+      }
+      .avatar {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        object-fit: cover;
+        object-position: 50% 25%;
+        margin-bottom: 6px;
+        border: 2px solid var(--line);
+      }
+      .master .name {
+        font-weight: 600;
+      }
+      .master .meta {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .days {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding-bottom: 6px;
+        margin: 0 -16px 18px;
+        padding-inline: 16px;
+        scrollbar-width: none;
+      }
+      :global(.day) {
+        flex: none;
+        width: 64px;
+        display: grid;
+        justify-items: center;
+        gap: 2px;
+        padding: 10px 0;
+        border-radius: 16px;
+        border: 1px solid var(--line);
+        background: var(--ink-2);
+        color: var(--paper);
+        cursor: pointer;
+        font: inherit;
+      }
+      :global(.day b) {
+        font: 700 20px var(--display);
+      }
+      :global(.day small) {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      :global(.day.on) {
+        background: var(--red);
+        border-color: var(--red);
+        box-shadow: var(--red-glow);
+      }
+      :global(.day.on small) {
+        color: #ffe3e0;
+      }
+      :global(.day:disabled) {
+        opacity: 0.35;
+        cursor: default;
+      }
+      .times {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+      :global(.time) {
+        padding: 13px 0;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--ink-2);
+        color: var(--paper);
+        font: 600 15px var(--body);
+        cursor: pointer;
+      }
+      :global(.time:hover) {
+        border-color: var(--red);
+      }
+      .empty {
+        color: var(--muted);
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 12px 18px;
+        margin: 0 0 18px;
+        padding: 18px;
+        border-radius: 18px;
+        background: var(--ink-2);
+        border: 1px solid var(--line);
+      }
+      :global(.summary dt) {
+        color: var(--muted);
+      }
+      :global(.summary dd) {
+        margin: 0;
+        font-weight: 600;
+        text-align: right;
+      }
+      .note,
+      .demo {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .demo a {
+        color: var(--paper);
+      }
+      .wide {
+        width: 100%;
+        justify-content: center;
+        margin-top: 6px;
+      }
+    </style>
+  </body>
+</html>

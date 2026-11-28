@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import base64
+import json
 from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlparse
 
-from aiogram.methods import SendDocument
-from aiogram.types import Contact
+from aiogram.methods import SendDocument, SendMessage, SendPhoto
+from aiogram.types import Contact, WebAppData
 
 from salon_bot import keyboards as kb
 from salon_bot.app import send_reminders
@@ -34,12 +37,17 @@ async def book(actor, service_id="cut", master="artem", day=DAY, at="1200", phon
         await actor.send(phone)
 
 
-async def test_start_shows_menu(bot_env, users):
+async def test_start_shows_banner_menu_and_app_button(bot_env, users):
     alice = bot_env.user(users[0])
     await alice.send("/start")
-    last = alice.chat.messages[-1]
-    assert "Барбершоп «Бритва»" in last.text
-    assert buttons(last) == ["✂️ Записаться", "🗓 Мои записи", "💈 Услуги и цены", "📍 Контакты"]
+    welcome, hint = alice.chat.messages[-2], alice.chat.messages[-1]
+    assert welcome.photo and "Барбершоп «Бритва»" in welcome.caption
+    assert buttons(welcome) == ["✂️ Записаться", "🗓 Мои записи", "💈 Услуги и цены", "📍 Контакты"]
+    assert welcome.reply_markup.inline_keyboard[0][0].style == "primary"
+    assert bot_env.calls.count(SendPhoto) == 1
+    assert "мини-приложение" in hint.text
+    app_button = bot_env.calls.last(SendMessage).reply_markup.keyboard[0][0]
+    assert app_button.web_app.url.startswith("https://example.test/app/?n=202611300900&b=")
 
 
 async def test_full_booking_flow_with_phone_and_admin_notification(bot_env, users, service):
@@ -123,7 +131,7 @@ async def test_cancel_by_client_notifies_admin(bot_env, users, service):
     await book(alice)
     [booking] = await service.upcoming(users[0].id)
 
-    await alice.click(kb.Menu(action="mine").pack())
+    await alice.send(kb.MY_BOOKINGS)
     assert "Ваши записи" in alice.chat.messages[-1].text
     await alice.click(kb.Act(action="cancel", id=booking.id).pack())
     await alice.click(kb.Act(action="cancel_yes", id=booking.id).pack())
@@ -137,7 +145,7 @@ async def test_late_cancel_is_refused(bot_env, users, service, clock):
     await book(alice, at="1200")
     [booking] = await service.upcoming(users[0].id)
     clock.now = datetime(2026, 11, 30, 10, 0)  # до визита 2 часа, лимит — 3
-    await alice.click(kb.Menu(action="mine").pack())
+    await alice.send(kb.MY_BOOKINGS)
     await alice.click(kb.Act(action="cancel", id=booking.id).pack())
     await alice.click(kb.Act(action="cancel_yes", id=booking.id).pack())
     assert (await service.upcoming(users[0].id))[0].status != CANCELLED
@@ -194,3 +202,52 @@ async def test_admin_day_list_stats_and_export(bot_env, users):
     await admin.click(kb.Admin(action="export").pack())
     assert bot_env.calls.count(SendDocument) == 1
     assert bot_env.calls.last(SendDocument).document.filename == "bookings-2026-11-30.csv"
+
+
+def app_busy(url: str) -> dict:
+    payload = parse_qs(urlparse(url).query)["b"][0]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+async def test_mini_app_gets_busy_slots_and_books_via_web_app_data(bot_env, users, service):
+    alice, admin = bot_env.user(users[0]), bot_env.chat(users[2].id)
+    await book(alice, at="1200")  # Артём, пн 12:00–13:00
+    confirmation = [c for c in bot_env.calls.all(SendMessage) if c.chat_id == users[0].id][-1]
+    assert "Вы записаны" in confirmation.text
+    url = confirmation.reply_markup.keyboard[0][0].web_app.url
+    assert app_busy(url) == {"artem": {"20261130": [[720, 780]]}}
+
+    data = json.dumps({"s": "beard", "m": "artem", "d": "20261130", "t": "1500"})
+    await alice.send(fields={"web_app_data": WebAppData(data=data, button_text="📅 Записаться в приложении")})
+    assert "15:00" in alice.chat.messages[-1].text
+    assert len(await service.upcoming(users[0].id)) == 2
+    assert "Моделирование бороды" in admin.messages[-1].text
+
+
+async def test_mini_app_conflict_and_garbage_are_handled(bot_env, users, service):
+    alice = bot_env.user(users[0])
+    await book(alice, at="1200")
+    taken = json.dumps({"s": "cut", "m": "artem", "d": "20261130", "t": "1200"})
+    await alice.send(fields={"web_app_data": WebAppData(data=taken, button_text="app")})
+    assert "только что заняли" in alice.chat.messages[-1].text
+    await alice.send(fields={"web_app_data": WebAppData(data="{bad json", button_text="app")})
+    assert "Не удалось прочитать" in alice.chat.messages[-1].text
+    assert len(await service.upcoming(users[0].id)) == 1
+
+
+async def test_mini_app_asks_phone_for_new_client(bot_env, users, service):
+    boris = bot_env.user(users[1])
+    await boris.send("/start")
+    data = json.dumps({"s": "cut", "m": "any", "d": "20261202", "t": "1000"})
+    await boris.send(fields={"web_app_data": WebAppData(data=data, button_text="app")})
+    assert "Оставьте номер" in boris.chat.messages[-1].text
+    await boris.send("+7 999 111-22-33")
+    [booking] = await service.upcoming(users[1].id)
+    assert booking.client.phone == "+79991112233"
+
+
+async def test_my_bookings_reply_button(bot_env, users):
+    alice = bot_env.user(users[0])
+    await book(alice)
+    await alice.send(kb.MY_BOOKINGS)
+    assert "Ваши записи" in alice.chat.messages[-1].text

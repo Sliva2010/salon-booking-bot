@@ -95,6 +95,22 @@ class BookingService:
                     result.setdefault(start, []).append(master.id)
         return dict(sorted(result.items()))
 
+    async def busy_map(self) -> dict[str, dict[str, list[list[int]]]]:
+        """Занятость мастеров на горизонт записи: {мастер: {ГГГГММДД: [[начало, конец] в минутах]}}.
+        Передаётся в Mini App, который сам считает свободные окна по тем же правилам."""
+        today = self.clock().date()
+        result: dict[str, dict[str, list[list[int]]]] = {}
+        async with self.sessions() as s:
+            for master in self.catalog.masters.values():
+                for i in range(self.catalog.salon.booking_horizon_days):
+                    day = today + timedelta(days=i)
+                    busy = await self._busy(s, master.id, day)
+                    if busy:
+                        result.setdefault(master.id, {})[f"{day:%Y%m%d}"] = [
+                            [a.hour * 60 + a.minute, b.hour * 60 + b.minute] for a, b in busy
+                        ]
+        return result
+
     async def days(self, service_id: str, master_id: str | None) -> list[date]:
         today = self.clock().date()
         horizon = range(self.catalog.salon.booking_horizon_days)

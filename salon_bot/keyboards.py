@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import date, datetime
+from urllib.parse import urlencode
 
 from aiogram.filters.callback_data import CallbackData
-from aiogram.types import InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from salon_bot.catalog import Catalog
@@ -13,6 +16,7 @@ from salon_bot.db import Booking
 from salon_bot.texts import day_label, service_line
 
 ANY = "any"
+MY_BOOKINGS = "🗓 Мои записи"
 
 
 class Menu(CallbackData, prefix="m"):
@@ -46,7 +50,7 @@ def parse_slot(day: str, hhmm: str) -> datetime:
 
 def main_menu() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="✂️ Записаться", callback_data=Menu(action="book"))
+    kb.button(text="✂️ Записаться", callback_data=Menu(action="book"), style="primary")
     kb.button(text="🗓 Мои записи", callback_data=Menu(action="mine"))
     kb.button(text="💈 Услуги и цены", callback_data=Menu(action="prices"))
     kb.button(text="📍 Контакты", callback_data=Menu(action="contacts"))
@@ -101,15 +105,34 @@ def slots(service_id: str, master_id: str, day: str, times: list[datetime]) -> I
 
 def confirm(p: Pick) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="✅ Подтвердить запись", callback_data=Pick(step="book", s=p.s, m=p.m, d=p.d, t=p.t))
+    kb.button(
+        text="✅ Подтвердить запись", callback_data=Pick(step="book", s=p.s, m=p.m, d=p.d, t=p.t), style="success"
+    )
     kb.button(text="← Другое время", callback_data=Pick(step="slot", s=p.s, m=p.m, d=p.d))
     kb.adjust(1)
     return kb.as_markup()
 
 
+def webapp_url(base: str, busy: dict[str, dict[str, list[list[int]]]], now: datetime) -> str:
+    """Ссылка на Mini App с текущей занятостью мастеров: приложение статическое и считает окна само."""
+    payload = base64.urlsafe_b64encode(json.dumps(busy, separators=(",", ":")).encode()).decode().rstrip("=")
+    return f"{base}?{urlencode({'n': f'{now:%Y%m%d%H%M}', 'b': payload})}"
+
+
+def webapp_keyboard(url: str) -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📅 Записаться в приложении", web_app=WebAppInfo(url=url), style="primary")],
+            [KeyboardButton(text=MY_BOOKINGS)],
+        ],
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+
 def ask_phone() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text="📱 Отправить номер", request_contact=True)]],
+        keyboard=[[KeyboardButton(text="📱 Отправить номер", request_contact=True, style="primary")]],
         resize_keyboard=True,
         one_time_keyboard=True,
         input_field_placeholder="+7 900 000-00-00",
@@ -127,7 +150,7 @@ def my_bookings(items: list[Booking]) -> InlineKeyboardMarkup:
 
 def cancel_confirm(booking_id: int) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="Да, отменить", callback_data=Act(action="cancel_yes", id=booking_id))
+    kb.button(text="Да, отменить", callback_data=Act(action="cancel_yes", id=booking_id), style="danger")
     kb.button(text="Нет, оставить", callback_data=Menu(action="mine"))
     kb.adjust(2)
     return kb.as_markup()
@@ -136,7 +159,7 @@ def cancel_confirm(booking_id: int) -> InlineKeyboardMarkup:
 def reminder(b: Booking, kind: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     if kind == "24h" and not b.confirmed:
-        kb.button(text="👍 Приду", callback_data=Act(action="confirm", id=b.id))
+        kb.button(text="👍 Приду", callback_data=Act(action="confirm", id=b.id), style="success")
     kb.button(text="Отменить запись", callback_data=Act(action="cancel", id=b.id))
     kb.adjust(2)
     return kb.as_markup()

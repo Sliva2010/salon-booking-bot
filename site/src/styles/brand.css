@@ -1,0 +1,112 @@
+/* «Бритва»: графит, тёплый белый и красный, как полоса барбер-пола. */
+@font-face {
+  font-family: 'Unbounded';
+  src: url('../assets/fonts/unbounded.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Onest';
+  src: url('../assets/fonts/onest.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  --ink: #0d0f11;
+  --ink-2: #15181b;
+  --ink-3: #1d2125;
+  --paper: #f4f1ec;
+  --muted: #a29d95;
+  --line: rgb(244 241 236 / 0.12);
+  --red: #e8352b;
+  --red-glow: 0 0 24px rgb(232 53 43 / 0.55);
+  --display: 'Unbounded', 'Onest', system-ui, sans-serif;
+  --body: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 26px;
+  border-radius: 999px;
+  font: 600 16px/1 var(--body);
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    background-color 0.2s,
+    box-shadow 0.3s,
+    border-color 0.2s;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn-red {
+  background: var(--red);
+  color: #fff;
+  box-shadow: var(--red-glow);
+}
+
+.btn-red:hover {
+  box-shadow: 0 0 40px rgb(232 53 43 / 0.8);
+}
+
+.btn-light {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.btn-line {
+  border-color: rgb(244 241 236 / 0.35);
+  color: var(--paper);
+}
+
+.btn-line:hover {
+  border-color: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -12,13 +12,21 @@ from salon_bot import keyboards as kb
 from salon_bot import texts
 from salon_bot.booking import BookingService
 from salon_bot.catalog import Catalog
-from salon_bot.handlers import admin_router, client_router
+from salon_bot.handlers import Deps, admin_router, client_router
 
 log = logging.getLogger(__name__)
 
 
-def build_dispatcher(service: BookingService, catalog: Catalog, admin_ids: list[int]) -> Dispatcher:
-    dp = Dispatcher(service=service, catalog=catalog, admin_ids=admin_ids)
+def build_dispatcher(
+    service: BookingService, catalog: Catalog, admin_ids: list[int], webapp_url: str = ""
+) -> Dispatcher:
+    dp = Dispatcher()
+
+    @dp.update.outer_middleware()
+    async def inject(handler, event, data):  # type: ignore[no-untyped-def]
+        data["deps"] = Deps(service, catalog, data["bot"], admin_ids, webapp_url)
+        return await handler(event, data)
+
     dp.include_routers(admin_router(admin_ids), client_router())
     return dp
 

@@ -14,6 +14,7 @@ from salon_bot.catalog import load_catalog
 from salon_bot.db import init_db, make_engine
 
 ROOT = Path(__file__).resolve().parent.parent
+WEBAPP = "https://example.test/app/"
 
 
 class FakeClock:
@@ -63,4 +64,4 @@ def users(bot_blueprint):
 
 @pytest.fixture
 def bot_dispatcher(service, catalog, users):
-    return build_dispatcher(service, catalog, admin_ids=[users[2].id])
+    return build_dispatcher(service, catalog, admin_ids=[users[2].id], webapp_url=WEBAPP)

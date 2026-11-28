@@ -34,3 +34,15 @@ def test_busy_interval_blocks_overlaps_but_not_touching_edges():
 def test_lead_time_hides_slots_too_close_to_now():
     now = datetime(2026, 11, 30, 10, 40)
     assert hhmm(free_slots(MONDAY, MASTER, 30, [], now, lead_min=60))[0] == "12:00"
+
+
+def test_site_catalog_in_sync():
+    """Сайт и Mini App читают site/src/data/salon.json — он должен совпадать с salon.toml."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("export_catalog", root / "scripts" / "export_catalog.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert (root / "site" / "src" / "data" / "salon.json").read_text(encoding="utf-8") == module.render()
