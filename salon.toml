@@ -1,0 +1,56 @@
+# Каталог салона: услуги, мастера и расписание.
+# Меняется без правки кода — перезапустите бота после изменений.
+
+[salon]
+name = "Барбершоп «Бритва»"
+address = "Краснодар, ул. Красная, 120 (демо)"
+phone = "+7 900 000-00-00"
+timezone = "Europe/Moscow"
+slot_step_minutes = 30       # шаг сетки записи
+booking_horizon_days = 14    # на сколько дней вперёд открыта запись
+min_lead_minutes = 60        # минимум времени до начала записи
+cancel_until_hours = 3       # клиент может отменить не позже чем за N часов
+
+[[services]]
+id = "cut"
+name = "Мужская стрижка"
+duration = 60
+price = 1500
+
+[[services]]
+id = "beard"
+name = "Моделирование бороды"
+duration = 30
+price = 900
+
+[[services]]
+id = "combo"
+name = "Стрижка + борода"
+duration = 90
+price = 2200
+
+[[services]]
+id = "kids"
+name = "Детская стрижка"
+duration = 45
+price = 1100
+
+[[services]]
+id = "shave"
+name = "Королевское бритьё"
+duration = 45
+price = 1400
+
+[[masters]]
+id = "artem"
+name = "Артём"
+title = "топ-барбер"
+services = ["cut", "beard", "combo", "shave"]
+schedule = { mon = "10:00-20:00", tue = "10:00-20:00", wed = "10:00-20:00", thu = "10:00-20:00", fri = "10:00-20:00" }
+
+[[masters]]
+id = "denis"
+name = "Денис"
+title = "барбер"
+services = ["cut", "beard", "combo", "kids"]
+schedule = { wed = "12:00-21:00", thu = "12:00-21:00", fri = "12:00-21:00", sat = "11:00-19:00", sun = "11:00-17:00" }
