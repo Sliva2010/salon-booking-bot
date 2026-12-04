@@ -42,7 +42,7 @@ async def test_start_shows_banner_menu_and_app_button(bot_env, users):
     await alice.send("/start")
     welcome, hint = alice.chat.messages[-2], alice.chat.messages[-1]
     assert welcome.photo and "Барбершоп «Бритва»" in welcome.caption
-    assert buttons(welcome) == ["✂️ Записаться", "🗓 Мои записи", "💈 Услуги и цены", "📍 Контакты"]
+    assert buttons(welcome) == ["✂️ Записаться на стрижку", "🗓 Мои записи", "💈 Услуги и цены", "📍 Как добраться"]
     assert welcome.reply_markup.inline_keyboard[0][0].style == "primary"
     assert bot_env.calls.count(SendPhoto) == 1
     assert "мини-приложение" in hint.text
@@ -251,3 +251,25 @@ async def test_my_bookings_reply_button(bot_env, users):
     await book(alice)
     await alice.send(kb.MY_BOOKINGS)
     assert "Ваши записи" in alice.chat.messages[-1].text
+
+
+async def test_admin_gets_schedule_app_and_can_cancel_from_it(bot_env, users, service):
+    alice, admin = bot_env.user(users[0]), bot_env.user(users[2])
+    await alice.send("/start")
+    alice_rows = bot_env.calls.last(SendMessage).reply_markup.keyboard
+    assert all(row[0].text != "📊 Расписание" for row in alice_rows)
+    booking = await service.book(users[0].id, "cut", "artem", datetime(2026, 11, 30, 12, 0))
+
+    await admin.send("/start")
+    last_row = bot_env.calls.last(SendMessage).reply_markup.keyboard[-1]
+    assert [b.text for b in last_row] == ["📊 Расписание", kb.ADMIN_PANEL]
+    payload = last_row[0].web_app.url.split("/admin/#", 1)[1]
+    data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    assert data["r"][0][0] == booking.id and data["r"][0][3] == "Мужская стрижка"
+
+    await admin.send(kb.ADMIN_PANEL)
+    assert "Панель администратора" in admin.chat.messages[-1].text
+    action = json.dumps({"admin": "cancel", "id": booking.id})
+    await admin.send(fields={"web_app_data": WebAppData(data=action, button_text="📊 Расписание")})
+    assert "Отмена записи" in admin.chat.messages[-1].text
+    assert "отменена салоном" in alice.chat.messages[-1].text

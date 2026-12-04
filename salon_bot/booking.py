@@ -237,6 +237,10 @@ class BookingService:
             )
             return list(rows)
 
+    async def week_bookings(self, days: int = 7) -> list[Booking]:
+        today = self.clock().date()
+        return [b for i in range(days) for b in await self.day_bookings(today + timedelta(days=i))]
+
     async def stats(self, days: int = 30) -> dict[str, object]:
         now = self.clock()
         since = now - timedelta(days=days)

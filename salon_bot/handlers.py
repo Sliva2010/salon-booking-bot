@@ -79,9 +79,15 @@ async def show(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup 
     await callback.answer()
 
 
-async def app_keyboard(deps: Deps) -> ReplyKeyboardMarkup:
-    url = kb.webapp_url(deps.webapp_url, await deps.service.busy_map(), deps.service.clock())
-    return kb.webapp_keyboard(url)
+async def app_keyboard(deps: Deps, tg_id: int | None = None) -> ReplyKeyboardMarkup:
+    now = deps.service.clock()
+    url = kb.webapp_url(deps.webapp_url, await deps.service.busy_map(), now)
+    admin_url = None
+    if tg_id in deps.admin_ids:
+        admin_url = kb.admin_webapp_url(
+            deps.webapp_url, await deps.service.week_bookings(), await deps.service.stats(), now
+        )
+    return kb.webapp_keyboard(url, admin_url)
 
 
 def client_router() -> Router:
@@ -97,7 +103,8 @@ def client_router() -> Router:
             FSInputFile(BANNER), caption=texts.welcome(deps.catalog, user.full_name), reply_markup=kb.main_menu()
         )
         if deps.webapp_url:
-            await message.answer(texts.APP_HINT, reply_markup=await app_keyboard(deps))
+            hint = texts.APP_HINT + ("\n\n" + texts.ADMIN_HINT if user.id in deps.admin_ids else "")
+            await message.answer(hint, reply_markup=await app_keyboard(deps, user.id))
 
     @router.message(F.text == kb.MY_BOOKINGS)
     async def my_bookings(message: Message, deps: Deps) -> None:
@@ -267,7 +274,7 @@ async def finish_booking(tg_id: int, pick: kb.Pick, deps: Deps) -> None:
         await deps.bot.send_message(tg_id, f"⚠️ {error}", reply_markup=kb.slots(pick.s, pick.m, pick.d, times))
         return
     # Вместе с подтверждением обновляем кнопку мини-приложения: в ней новая занятость мастеров
-    markup = await app_keyboard(deps) if deps.webapp_url else kb.main_menu()
+    markup = await app_keyboard(deps, tg_id) if deps.webapp_url else kb.main_menu()
     await deps.bot.send_message(tg_id, texts.booked(booking, deps.catalog), reply_markup=markup)
     await notify_admins(deps.bot, deps.admin_ids, texts.admin_new(booking))
 
@@ -279,8 +286,33 @@ def admin_router(admin_ids: list[int]) -> Router:
     router.callback_query.filter(is_admin)
 
     @router.message(Command("admin"))
+    @router.message(F.text == kb.ADMIN_PANEL)
     async def panel(message: Message) -> None:
-        await message.answer("<b>Панель администратора</b>", reply_markup=kb.admin_menu())
+        await message.answer("🛠 <b>Панель администратора</b>\n\nЧто показать?", reply_markup=kb.admin_menu())
+
+    @router.message(F.web_app_data.data.contains('"admin"'))
+    async def from_admin_app(message: Message, deps: Deps) -> None:
+        """Админка в Mini App шлёт действие {"admin": "cancel", "id": N} — бот отменяет и предупреждает клиента."""
+        assert message.web_app_data is not None and message.from_user is not None
+        try:
+            data = json.loads(message.web_app_data.data)
+            if data.get("admin") != "cancel":
+                raise ValueError(data)
+            booking = await deps.service.cancel(int(data["id"]))
+        except (ValueError, KeyError, TypeError, BookingError) as error:
+            await message.answer(f"Не получилось: {error}")
+            return
+        await message.answer(
+            texts.admin_cancelled(booking), reply_markup=await app_keyboard(deps, message.from_user.id)
+        )
+        try:
+            await deps.bot.send_message(
+                booking.client.tg_id,
+                f"😔 Ваша запись на {texts.when(booking.starts_at)} отменена салоном. Выберите другое время 👇",
+                reply_markup=kb.main_menu(),
+            )
+        except TelegramAPIError:
+            log.warning("не удалось предупредить клиента %s об отмене", booking.client.tg_id)
 
     @router.callback_query(kb.Admin.filter())
     async def admin_action(callback: CallbackQuery, callback_data: kb.Admin, deps: Deps) -> None:
@@ -290,9 +322,9 @@ def admin_router(admin_ids: list[int]) -> Router:
             case "today" | "tomorrow":
                 day = today if callback_data.action == "today" else today + timedelta(days=1)
                 items = await service.day_bookings(day)
-                body = "\n".join(texts.admin_line(b) for b in items) or "Записей нет."
+                body = "\n".join(texts.admin_line(b) for b in items) or "🌿 Записей нет — свободный день."
                 revenue = texts.rub(sum(b.price for b in items))
-                head = f"<b>{texts.day_long(day).capitalize()}</b> · {len(items)} записей · {revenue}"
+                head = f"📆 <b>{texts.day_long(day).capitalize()}</b> · {len(items)} записей · 💰 {revenue}"
                 await show(callback, f"{head}\n\n{body}", kb.admin_menu())
             case "stats":
                 await show(callback, texts.stats(await service.stats()), kb.admin_menu())

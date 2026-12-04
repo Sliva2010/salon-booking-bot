@@ -11,12 +11,19 @@ from zoneinfo import ZoneInfo
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
+SERVICE_EMOJI = {"cut": "✂️", "beard": "🧔", "combo": "💈", "kids": "👦", "shave": "🪒"}
+
+
 @dataclass(frozen=True)
 class Service:
     id: str
     name: str
     duration: int
     price: int
+
+    @property
+    def emoji(self) -> str:
+        return SERVICE_EMOJI.get(self.id, "✂️")
 
 
 @dataclass(frozen=True)

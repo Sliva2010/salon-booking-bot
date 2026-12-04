@@ -17,6 +17,7 @@ from salon_bot.texts import day_label, service_line
 
 ANY = "any"
 MY_BOOKINGS = "🗓 Мои записи"
+ADMIN_PANEL = "🛠 Админка"
 
 
 class Menu(CallbackData, prefix="m"):
@@ -50,35 +51,35 @@ def parse_slot(day: str, hhmm: str) -> datetime:
 
 def main_menu() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="✂️ Записаться", callback_data=Menu(action="book"), style="primary")
+    kb.button(text="✂️ Записаться на стрижку", callback_data=Menu(action="book"), style="primary")
     kb.button(text="🗓 Мои записи", callback_data=Menu(action="mine"))
     kb.button(text="💈 Услуги и цены", callback_data=Menu(action="prices"))
-    kb.button(text="📍 Контакты", callback_data=Menu(action="contacts"))
+    kb.button(text="📍 Как добраться", callback_data=Menu(action="contacts"))
     kb.adjust(1, 1, 2)
     return kb.as_markup()
 
 
 def back_home() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="← В меню", callback_data=Menu(action="home"))
+    kb.button(text="🏠 В меню", callback_data=Menu(action="home"))
     return kb.as_markup()
 
 
 def services(catalog: Catalog) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for s in catalog.services.values():
-        kb.button(text=service_line(s), callback_data=Pick(step="mst", s=s.id))
-    kb.button(text="← В меню", callback_data=Menu(action="home"))
+        kb.button(text=f"{s.emoji} {service_line(s)}", callback_data=Pick(step="mst", s=s.id))
+    kb.button(text="🏠 В меню", callback_data=Menu(action="home"))
     kb.adjust(1)
     return kb.as_markup()
 
 
 def masters(catalog: Catalog, service_id: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="Любой свободный мастер", callback_data=Pick(step="day", s=service_id, m=ANY))
+    kb.button(text="⚡️ Любой свободный мастер", callback_data=Pick(step="day", s=service_id, m=ANY))
     for m in catalog.masters_for(service_id):
-        kb.button(text=f"{m.name} — {m.title}", callback_data=Pick(step="day", s=service_id, m=m.id))
-    kb.button(text="← Услуги", callback_data=Menu(action="book"))
+        kb.button(text=f"💇‍♂️ {m.name} — {m.title}", callback_data=Pick(step="day", s=service_id, m=m.id))
+    kb.button(text="← Другая услуга", callback_data=Menu(action="book"))
     kb.adjust(1)
     return kb.as_markup()
 
@@ -86,10 +87,12 @@ def masters(catalog: Catalog, service_id: str) -> InlineKeyboardMarkup:
 def days(service_id: str, master_id: str, available: list[date]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for d in available:
-        kb.button(text=day_label(d), callback_data=Pick(step="slot", s=service_id, m=master_id, d=f"{d:%Y%m%d}"))
+        kb.button(
+            text=f"📆 {day_label(d)}", callback_data=Pick(step="slot", s=service_id, m=master_id, d=f"{d:%Y%m%d}")
+        )
     kb.adjust(3)
     kb.row()
-    kb.button(text="← Мастера", callback_data=Pick(step="mst", s=service_id))
+    kb.button(text="← Другой мастер", callback_data=Pick(step="mst", s=service_id))
     return kb.as_markup()
 
 
@@ -119,12 +122,39 @@ def webapp_url(base: str, busy: dict[str, dict[str, list[list[int]]]], now: date
     return f"{base}?{urlencode({'n': f'{now:%Y%m%d%H%M}', 'b': payload})}"
 
 
-def webapp_keyboard(url: str) -> ReplyKeyboardMarkup:
+def admin_webapp_url(base: str, bookings: list[Booking], stats: dict[str, object], now: datetime) -> str:
+    """Админка в Mini App: расписание на неделю едет во фрагменте ссылки (#) — он не уходит на сервер хостинга."""
+    rows = [
+        [b.id, f"{b.starts_at:%Y%m%d%H%M}", b.master_name, b.service_name, b.price, b.client.name,
+         b.client.phone or "", int(b.confirmed), int((b.ends_at - b.starts_at).total_seconds() // 60)]
+        for b in bookings
+    ]  # fmt: skip
+    keys = (
+        "bookings",
+        "done",
+        "revenue_done",
+        "planned",
+        "revenue_planned",
+        "confirmed_share",
+        "cancelled",
+        "new_clients",
+    )
+    data = {"n": f"{now:%Y%m%d%H%M}", "r": rows, "s": {k: stats.get(k) for k in keys}}
+    payload = base64.urlsafe_b64encode(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()).decode()
+    return f"{base.rstrip('/')}/admin/#{payload.rstrip('=')}"
+
+
+def webapp_keyboard(url: str, admin_url: str | None = None) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text="📅 Записаться в приложении", web_app=WebAppInfo(url=url), style="primary")],
+        [KeyboardButton(text=MY_BOOKINGS)],
+    ]
+    if admin_url:
+        rows.append(
+            [KeyboardButton(text="📊 Расписание", web_app=WebAppInfo(url=admin_url)), KeyboardButton(text=ADMIN_PANEL)]
+        )
     return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📅 Записаться в приложении", web_app=WebAppInfo(url=url), style="primary")],
-            [KeyboardButton(text=MY_BOOKINGS)],
-        ],
+        keyboard=rows,
         resize_keyboard=True,
         is_persistent=True,
     )
@@ -142,7 +172,7 @@ def ask_phone() -> ReplyKeyboardMarkup:
 def my_bookings(items: list[Booking]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for b in items:
-        kb.button(text=f"Отменить {b.starts_at:%d.%m %H:%M}", callback_data=Act(action="cancel", id=b.id))
+        kb.button(text=f"✖️ Отменить {b.starts_at:%d.%m %H:%M}", callback_data=Act(action="cancel", id=b.id))
     kb.button(text="← В меню", callback_data=Menu(action="home"))
     kb.adjust(1)
     return kb.as_markup()
@@ -150,8 +180,8 @@ def my_bookings(items: list[Booking]) -> InlineKeyboardMarkup:
 
 def cancel_confirm(booking_id: int) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="Да, отменить", callback_data=Act(action="cancel_yes", id=booking_id), style="danger")
-    kb.button(text="Нет, оставить", callback_data=Menu(action="mine"))
+    kb.button(text="🗑 Да, отменить", callback_data=Act(action="cancel_yes", id=booking_id), style="danger")
+    kb.button(text="👌 Оставить", callback_data=Menu(action="mine"))
     kb.adjust(2)
     return kb.as_markup()
 
@@ -160,16 +190,16 @@ def reminder(b: Booking, kind: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     if kind == "24h" and not b.confirmed:
         kb.button(text="👍 Приду", callback_data=Act(action="confirm", id=b.id), style="success")
-    kb.button(text="Отменить запись", callback_data=Act(action="cancel", id=b.id))
+    kb.button(text="✖️ Не смогу", callback_data=Act(action="cancel", id=b.id), style="danger")
     kb.adjust(2)
     return kb.as_markup()
 
 
 def admin_menu() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="Сегодня", callback_data=Admin(action="today"))
-    kb.button(text="Завтра", callback_data=Admin(action="tomorrow"))
+    kb.button(text="📋 Сегодня", callback_data=Admin(action="today"), style="primary")
+    kb.button(text="📆 Завтра", callback_data=Admin(action="tomorrow"))
     kb.button(text="📊 Статистика", callback_data=Admin(action="stats"))
-    kb.button(text="⬇️ Выгрузка CSV", callback_data=Admin(action="export"))
+    kb.button(text="📥 Выгрузка в Excel", callback_data=Admin(action="export"))
     kb.adjust(2, 2)
     return kb.as_markup()
