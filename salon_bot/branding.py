@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 
 from aiogram import Bot
-from aiogram.types import BotCommand, FSInputFile, InputProfilePhotoStatic
+from aiogram.types import FSInputFile, InputProfilePhotoStatic
 
 from salon_bot.config import Settings
 
@@ -31,12 +31,7 @@ async def main() -> None:
                 "Это демо. Нужен такой бот для вашего бизнеса? Пишите @SLAVASDF"
             )
         )
-        await bot.set_my_commands(
-            [
-                BotCommand(command="start", description="Записаться"),
-                BotCommand(command="cancel", description="Начать заново"),
-            ]
-        )
+        await bot.delete_my_commands()  # всё управление — кнопками и мини-приложениями
         print("Оформление обновлено:", (await bot.get_me()).first_name)
     finally:
         await bot.session.close()
