@@ -38,7 +38,7 @@ const rules = [
   <body>
     <div class="grain" aria-hidden="true"></div>
     <header class="nav">
-      <a class="logo" href="#top" aria-label="Бритва — наверх">БРИТВА<i></i></a>
+      <a class="logo" href="#top" aria-label="Бритва — наверх" data-brand-logo>БРИТВА<i></i></a>
       <nav aria-label="Разделы">
         <a href="#services">Услуги</a>
         <a href="#masters">Мастера</a>
@@ -55,8 +55,8 @@ const rules = [
         </div>
         <div class="hero-shade"></div>
         <div class="hero-in">
-          <p class="kicker" data-fade>Барбершоп · Краснодар · с 10:00 до 21:00</p>
-          <h1 class="word" aria-label="Бритва">
+          <p class="kicker" data-fade data-brand-kicker>Барбершоп · Краснодар · с 10:00 до 21:00</p>
+          <h1 class="word" aria-label="Бритва" data-brand-word>
             {[...'БРИТВА'].map((ch) => <span class="ch" aria-hidden="true"><span>{ch}</span></span>)}
             <i class="slash" data-slash></i>
           </h1>
@@ -66,7 +66,7 @@ const rules = [
             <a class="btn btn-line" href={`${base}app/`}>Открыть мини-приложение</a>
           </div>
         </div>
-        <p class="demo-badge" data-fade>Демо-проект · <a href="https://sliva2010.github.io/">разработчик Вячеслав Маркешкин</a></p>
+        <p class="demo-badge" data-fade data-brand-badge>Демо-проект · <a href="https://sliva2010.github.io/">разработчик Вячеслав Маркешкин</a></p>
         <div class="scroll-hint" aria-hidden="true"><span></span></div>
       </section>
 
@@ -192,11 +192,11 @@ const rules = [
 
       <section class="contacts" id="contacts">
         <h2 class="big">
-          Красная, 120<br /><span>вход со двора</span>
+          <span data-brand-addr>Красная, 120</span><br /><span data-brand-addr2>вход со двора</span>
         </h2>
         <div class="c-grid">
-          <p><b>Часы</b>Пн–Пт 10:00–21:00<br />Сб 11:00–19:00 · Вс 11:00–17:00</p>
-          <p><b>Телефон</b>{salon.salon.phone}</p>
+          <p><b>Часы</b><span data-brand-hours>Пн–Пт 10:00–21:00<br />Сб 11:00–19:00 · Вс 11:00–17:00</span></p>
+          <p><b>Телефон</b><span data-brand-phone>{salon.salon.phone}</span></p>
           <p><b>Парковка</b>Бесплатно во дворе, 6 мест</p>
         </div>
         <a class="btn btn-red" href={bot}>✂ Записаться онлайн</a>
@@ -212,6 +212,58 @@ const rules = [
       </p>
     </footer>
 
+    <script is:inline>
+      // Персональное демо: ?d=<base64url JSON {n: название, k: подпись, a: адрес, a2, p: телефон, h: часы}> —
+      // владелец видит свой бренд на рабочем сайте. Без параметра — обычный демо-барбершоп «Бритва».
+      (() => {
+        const raw = new URLSearchParams(location.search).get('d');
+        if (!raw) return;
+        let d;
+        try {
+          const b = raw.replace(/-/g, '+').replace(/_/g, '/');
+          d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b + '='.repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0))));
+        } catch (e) { return; }
+        const $ = (sel) => document.querySelector(sel);
+        const name = String(d.n || '').trim();
+        if (name) {
+          const up = name.toUpperCase();
+          document.title = `${name} — онлайн-запись · демо`;
+          const logo = $('[data-brand-logo]');
+          if (logo) logo.firstChild.textContent = up.length > 14 ? up.slice(0, 14) + '…' : up;
+          const word = $('[data-brand-word]');
+          if (word) {
+            word.setAttribute('aria-label', name);
+            word.querySelectorAll('.ch').forEach((n) => n.remove());
+            const slash = word.querySelector('.slash');
+            [...up].forEach((ch) => {
+              const o = document.createElement('span'); o.className = 'ch'; o.setAttribute('aria-hidden', 'true');
+              const i = document.createElement('span'); i.textContent = ch === ' ' ? '\u00a0' : ch; o.append(i); word.insertBefore(o, slash);
+            });
+            // длинное название ужимаем, чтобы влезло в ширину экрана
+            const chars = word.querySelectorAll('.ch');
+            const fit = () => {
+              word.style.fontSize = '';
+              let size = parseFloat(getComputedStyle(word).fontSize);
+              const width = () => chars[chars.length - 1].getBoundingClientRect().right - chars[0].getBoundingClientRect().left;
+              const max = document.documentElement.clientWidth * 0.9;
+              while (chars.length && width() > max && size > 24) { size *= 0.92; word.style.fontSize = size + 'px'; }
+            };
+            fit();
+            document.fonts?.ready.then(fit);
+            addEventListener('resize', fit);
+          }
+        }
+        const set = (sel, v) => { const el = $(sel); if (el && v) el.textContent = v; };
+        set('[data-brand-kicker]', d.k);
+        set('.hero .lead', d.l);
+        set('[data-brand-addr]', d.a);
+        set('[data-brand-addr2]', d.a2 || ' ');
+        set('[data-brand-phone]', d.p);
+        set('[data-brand-hours]', d.h);
+        const badge = $('[data-brand-badge]');
+        if (badge && name) badge.firstChild.textContent = `Демо для «${name}» · `;
+      })();
+    </script>
     <script>
       import gsap from 'gsap';
       import { ScrollTrigger } from 'gsap/ScrollTrigger';
